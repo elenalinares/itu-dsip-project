@@ -1,80 +1,91 @@
-# ITU BDS MLOPS'26 - Project (V2)
+# Vial defect classifier – MLOps project (group Yap-IT)
 
-## Task
+A small CNN that looks at a photo of a pharmaceutical glass vial and says whether it is **clean (0)** or **defective (1)**.
 
-Based on the input provided (see below), fork the repository and restructure the code to adhere to the concepts and ideas you have seen throughout the course. The diagram below provides a detailed overview of the structure that the solution is expected to follow.
+The teachers gave us the model as two Jupyter notebooks. Our job is to turn them into a production pipeline: Python modules in a standard project structure, data versioned with DVC, experiments tracked with MLflow, a Dagger pipeline in Go run by GitHub Actions, and the model served as an API.
 
-![Project architecture](./docs/project-architecture.png)
+The original assignment is in [docs/assignment.md](docs/assignment.md). The dataset is described in [docs/pharmaceutical-vial-dataset.md](docs/pharmaceutical-vial-dataset.md).
 
-For the exam submission, we expect you to submit a pdf containing:
-- the list of members of the group
-- the link to the github.com public repository hosting your solution
-  - following the above, there is *no need* to invite the teaching staff as collaborators
+## Team
 
-The repository linked in the submission should contain:
+| Member | Part |
+| --- | --- |
+| Ruben Coloma Garcia | Project structure, data pipeline, drift detection |
+| Elena Linares Leal | Model, training and evaluation |
+| Diego Plaza Vinuesa | Dagger pipeline and GitHub Actions |
+| Andrea Cela | Serving API and deployment |
 
-- A README.md file that describes the project
-- GitHub automation workflow
-- Dagger workflow (in Go)
-- All history
+We work with short branches, semantic commit messages and pull requests that another member reviews before merging.
 
-## Inputs
+## Project structure
 
-You are given the following material:
-- Python monoliths (see `notebooks` folder)
-- Raw input data (pulled from the object store by the training notebook)
-- Group login to https://sdse-event-engine-r5ih8.ondigitalocean.app/ for monitoring deployed model
-- DigitalOcean App Platform spec for the deployment (see `infra/digitalocean/app.yaml`)
+The layout follows [Cookiecutter Data Science](https://cookiecutter-data-science.drivendata.org/):
 
-## Outputs
+```
+├── data/
+│   ├── images/
+│   │   ├── metadata.csv.dvc   <- which image is clean/defective (versioned with DVC)
+│   │   └── raw/               <- the 730 images (downloaded, not in git)
+│   ├── test/                  <- 10 extra test images + their metadata (DVC)
+│   └── processed/             <- train/val/test split csv files (generated, not in git)
+├── docs/                      <- assignment, dataset description, baseline metrics, diagrams
+├── notebooks/                 <- the original notebooks from the teachers (kept for comparison)
+├── src/
+│   ├── config.py              <- all paths and settings in one place
+│   ├── dataset.py             <- step 1: download the images
+│   ├── features.py            <- step 2: validate the data, split it, transforms + PyTorch Dataset
+│   ├── monitoring.py          <- drift detection (baseline + KS tests)
+│   └── modeling/              <- model, training, evaluation, prediction
+├── tests/                     <- pytest tests
+├── pyproject.toml             <- project info and dependencies
+└── uv.lock                    <- exact versions of every dependency
+```
 
-- Your GitHub repository (including all history)
-  - A README.md file that describes the project
-  - GitHub automation workflow
-  - Dagger workflow (in Go)
-- Model artifacts produced by GitHub workflow
-- Hosted endpoint in DigitalOcean
-  - /health that returns {"status": "ok"}
-  - /invocations that take binary image payload
-  - /drift that returns model/data drift information
+## Setup
 
-> **NOTE:**
-> The Dagger workflow can be run locally or inside the GitHub workflow—both are viable options during development.
->
-> The Dagger workflow can run locally and can also be made to produce outputs locally during development. But when wrapping the Dagger workflow in a GitHub workflow, the output is instead stored inside the GitHub runner (i.e. a virtual machine).
->
-> Use the publicly available [`actions/upload-artifact`](https://github.com/actions/upload-artifact) to store the model artifact in the GitHub worklow pipeline.
->
-> This model artifact can then be picked up by the [action provided](https://github.com/lasselundstenjensen/itu-sdse-project-model-validator), which will run some inference tests to ensure that the correct model was trained.
+You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.13 for you).
 
-## How will we assess
+```bash
+git clone https://github.com/elenalinares/itu-dsip-project.git
+cd itu-dsip-project
+uv sync            # creates .venv with the exact versions from uv.lock
+uv run dvc pull    # gets the metadata csv files tracked by DVC
+```
 
-Below, we provide information on how we will assess the submission clustered around several aspects. The groups are expected to be of size 4, and you're expected to use pull requests and tests.
+## How to run
 
-### Versioning
+Run every step as a module (`python -m src.<step>`) from the project root.
 
-- Use of Git (semantic commit messages, branches, branch longevity, commit frequency/size)
-- Management of data and artifacts
-- Use of pull requests
+### 1. Data
 
-### Programming
+```bash
+uv run python -m src.dataset    # downloads the images listed in the metadata (skips the ones already there)
+uv run python -m src.features   # validates the metadata and writes data/processed/{train,val,test}.csv
+```
 
-- Decomposition of Python notebook
-- Adherance to standard data science MLOps project structure
-- Presence of tests
+The split is stratified 70/15/15 with seed 42, the same as the original notebook: 510 train, 108 validation, 112 test images, each set with about 21% clean images.
 
-### Workflow automation
+### 2. Training
 
-- Presence of a workflow that trains the model
-- Presence of a workflow that tests the model
-- Structure of Dagger workflow
-- Orchestration of Dagger workflow through GitHub workflow
+> TODO (Elena): how to train the model and where the model artifact ends up.
 
-### Documentation (README.md)
+### 3. Pipeline
 
-- Description of project structure
-- How to run the code and generate the model artifact
+> TODO (Diego): how to run the Dagger pipeline locally and in GitHub Actions.
 
-## Questions
+### 4. Serving
 
-If you have any questions about the information shared here, please feel free to post them on Learnit. Answers to private emails on this topic will also be shared on Learnit, along with the original email content, so that everyone has access to the same information.
+> TODO (Andrea): how to run the API (`/health`, `/version`, `/infer`, `/drift`) and how it is deployed.
+
+## Monitoring (drift detection)
+
+`src/monitoring.py` checks whether the requests the API receives still look like the data the model was trained on.
+
+- After training, `compute_baseline_statistics` runs the model on the validation set and saves a baseline (image statistics, prediction counts, confidence scores) to `artifacts/drift_baseline_stats.json`.
+- `detect_drift` compares the requests logged in the last 7 days with that baseline using Kolmogorov-Smirnov tests on the confidence scores and on the predicted classes. A p-value below 0.05 is reported as drift.
+
+## Tests
+
+```bash
+uv run pytest
+```
