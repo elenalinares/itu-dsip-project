@@ -35,6 +35,21 @@ jobs:
           name: model-artifacts
           path: artifacts/
 
+      # The validator downloads an artifact that holds exactly one .pkl file,
+      # so model.pkl gets its own artifact.
+      - name: Upload model for validation
+        # Same version as the validator's README (it downloads with download-artifact v8)
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: model
+          path: artifacts/model.pkl
+          if-no-files-found: error
+
+      - name: Validate the model (course inference test)
+        uses: lasselundstenjensen/itu-sdse-project-model-validator@main
+        with:
+          artifact_name: model
+
       - name: Show Dagger engine logs
         if: failure()
         run: |
