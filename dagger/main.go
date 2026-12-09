@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"dagger/vial-pipeline/internal/dagger"
+	"dagger/vial-pipeline/pipeline"
 )
 
 const (
@@ -55,16 +56,12 @@ func (m *VialPipeline) Train(
 	// +ignore=[".git", ".venv", "**/__pycache__", "**/*.egg-info", "data/images/raw", "data/test/*.jpg", "artifacts", "mlflow-state", "models"]
 	source *dagger.Directory,
 ) *dagger.Directory {
-	return m.PythonEnv(source).
-		// .git is not copied into the container, and without it `dvc pull`
-		// refuses to run, so the metadata CSVs would be missing.
-		WithExec([]string{"dvc", "config", "--local", "core.no_scm", "true"}).
-		WithExec([]string{"dvc", "pull"}).
-		WithExec([]string{"python", "-m", "src.dataset"}).
-		WithExec([]string{"python", "-m", "src.features"}).
-		WithExec([]string{"python", "-m", "src.modeling.train"}).
-		WithExec([]string{"python", "-m", "src.modeling.predict", "export-pickle"}).
-		Directory("/src/artifacts")
+	// The steps are listed (and tested) in pipeline/pipeline.go
+	ctr := m.PythonEnv(source)
+	for _, step := range pipeline.TrainSteps() {
+		ctr = ctr.WithExec(step.Args)
+	}
+	return ctr.Directory("/src/artifacts")
 }
 
 // Python container with the project's dependencies installed and the source mounted
@@ -134,7 +131,10 @@ func (m *VialPipeline) Publish(
 	// Token that is allowed to write packages
 	token *dagger.Secret,
 ) (string, error) {
-	address := "ghcr.io/" + owner + "/model-serve:" + tag
+	address, err := pipeline.ImageAddress(owner, tag)
+	if err != nil {
+		return "", err
+	}
 	return m.Image(source, tag).
 		WithRegistryAuth("ghcr.io", username, token).
 		Publish(ctx, address)
