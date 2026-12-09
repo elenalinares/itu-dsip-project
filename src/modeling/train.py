@@ -31,6 +31,7 @@ from src.config import (
     BATCH_SIZE,
     CLASS_NAMES,
     CLASS_NAMES_PATH,
+    DRIFT_BASELINE_STATS_PATH,
     EARLY_STOP_PATIENCE,
     EXPERIMENT_NAME,
     IMAGE_SIZE,
@@ -52,6 +53,7 @@ from src.config import (
 from src.features import GlassVialDataset, get_transforms
 from src.modeling.evaluate import evaluate_cnn_model, tune_threshold
 from src.modeling.model import SimpleCNN
+from src.monitoring import compute_baseline_statistics, save_baseline
 
 app = typer.Typer()
 
@@ -301,9 +303,16 @@ def main(
 
         save_checkpoint(model, threshold)
         save_json(test_results, MODEL_RESULTS_PATH)
+
+        # Drift baseline: what normal predictions look like on the validation set
+        # (same as the "Drift baseline" cell of the notebook, with the tuned threshold).
+        # Runs after the checkpoint is saved and in eval mode, so it does not change it.
+        save_baseline(compute_baseline_statistics(model, val_loader, threshold=threshold, device=device))
+
         mlflow.log_param("classification_threshold", threshold)
         for path in (PYTORCH_MODEL_PATH, MODEL_RESULTS_PATH, CLASS_NAMES_PATH, IMAGE_STATISTICS_PATH):
             mlflow.log_artifact(str(path), "artifacts")
+        mlflow.log_artifact(str(DRIFT_BASELINE_STATS_PATH), "drift_detection")
 
     logger.success(
         f"Model saved to {PYTORCH_MODEL_PATH} (threshold {threshold}, test F1 {test_results['f1_score']:.4f})"
