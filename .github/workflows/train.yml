@@ -20,20 +20,28 @@ jobs:
         with:
           version: "0.19.6"
           verb: call
-          args: train export --path artifacts
+          args: train export --path output
 
       - name: Compare with docs/baseline.md
         run: |
-          ls -la artifacts
+          ls -la output/artifacts output/models/model
           echo "Checkpoint MD5 (Linux baseline: 5fac43bda07b9ee25536f07873c0fd45):"
-          md5sum artifacts/vial_cnn_model.pth
-          python3 -c "import json; r = json.load(open('artifacts/model_results.json')); r.pop('classification_report'); print(json.dumps(r, indent=2))"
+          md5sum output/artifacts/vial_cnn_model.pth
+          python3 -c "import json; r = json.load(open('output/artifacts/model_results.json')); r.pop('classification_report'); print(json.dumps(r, indent=2))"
 
-      - name: Upload model artifacts
+      # The served model. Named "model" because that is the name the
+      # teachers' model validator downloads.
+      - name: Upload the model
+        uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: output/models/model/
+
+      - name: Upload the training artifacts
         uses: actions/upload-artifact@v4
         with:
           name: model-artifacts
-          path: artifacts/
+          path: output/artifacts/
 
       - name: Show Dagger engine logs
         if: failure()
