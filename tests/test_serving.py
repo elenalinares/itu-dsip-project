@@ -92,8 +92,18 @@ def test_invocations_writes_log_entry(tmp_path):
     assert 0 <= logs[0]["confidence"] <= 1
 
 
-def test_drift_without_baseline_gives_503():
-    assert client.get("/drift").status_code == 503
+def test_drift_without_baseline_says_no_drift():
+    response = client.get("/drift")
+    assert response.status_code == 200
+    assert response.json()["overall_drift_detected"] is False
+
+
+def test_drift_without_requests_says_no_drift(tmp_path):
+    save_baseline({"confidences": [0.4, 0.6]}, tmp_path / "baseline.json")
+    response = client.get("/drift")
+    assert response.status_code == 200
+    assert response.json()["num_samples"] == 0
+    assert response.json()["overall_drift_detected"] is False
 
 
 def test_drift_uses_logged_requests(tmp_path):

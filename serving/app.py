@@ -123,7 +123,12 @@ async def invocations(request: Request):
 
 @app.get("/drift")
 def drift(days: int = Query(default=DRIFT_DEFAULT_DAYS, ge=1)):
+    """Compare the requests of the last `days` days with the validation baseline.
+
+    Without a baseline or without logged requests there is nothing to compare
+    yet: it answers "no drift" with the reason, instead of an error.
+    """
     baseline = load_baseline(BASELINE_PATH)
     if baseline is None:
-        raise HTTPException(status_code=503, detail="no drift baseline, train the model first")
+        return {"overall_drift_detected": False, "num_samples": 0, "reason": "no drift baseline yet"}
     return detect_drift(load_inference_logs(INFERENCE_LOG_PATH), baseline, days)
