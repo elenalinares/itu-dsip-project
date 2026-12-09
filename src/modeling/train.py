@@ -31,6 +31,7 @@ from src.config import (
     BATCH_SIZE,
     CLASS_NAMES,
     CLASS_NAMES_PATH,
+    DRIFT_BASELINE_STATS_PATH,
     EARLY_STOP_PATIENCE,
     EXPERIMENT_NAME,
     IMAGE_SIZE,
@@ -52,6 +53,7 @@ from src.config import (
 from src.features import GlassVialDataset, get_transforms
 from src.modeling.evaluate import evaluate_cnn_model, tune_threshold
 from src.modeling.model import SimpleCNN
+from src.monitoring import compute_baseline_statistics, save_baseline
 
 app = typer.Typer()
 
@@ -301,8 +303,14 @@ def main(
 
         save_checkpoint(model, threshold)
         save_json(test_results, MODEL_RESULTS_PATH)
+
+        # What "normal" looks like on the validation set, for the /drift check
+        # (the notebook does this right after training too)
+        save_baseline(compute_baseline_statistics(model, val_loader, threshold, device))
+
         mlflow.log_param("classification_threshold", threshold)
-        for path in (PYTORCH_MODEL_PATH, MODEL_RESULTS_PATH, CLASS_NAMES_PATH, IMAGE_STATISTICS_PATH):
+        for path in (PYTORCH_MODEL_PATH, MODEL_RESULTS_PATH, CLASS_NAMES_PATH, IMAGE_STATISTICS_PATH,
+                     DRIFT_BASELINE_STATS_PATH):
             mlflow.log_artifact(str(path), "artifacts")
 
     logger.success(
