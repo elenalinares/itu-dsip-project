@@ -67,7 +67,45 @@ The split is stratified 70/15/15 with seed 42, the same as the original notebook
 
 ### 2. Training
 
-> TODO (Elena): how to train the model and where the model artifact ends up.
+> TODO (Elena): ## Model, training and evaluation
+
+#### Model (`src/modeling/model.py`)
+`SimpleCNN` is a small convolutional neural network that classifies a vial image as clean or defective.
+Input: a 64x64 RGB image. Output: one number (a "logit"): positive means defective, negative means clean.
+It has two convolution layers (32 and 64 filters of 3x3), each followed by ReLU and 2x2 max pooling, then two
+fully connected layers (16384 -> 128 -> 1) with 30% dropout.
+
+#### Training (`src/modeling/train.py`)
+- Data: 730 images, stratified split 70/15/15 (train 510, validation 108, test 112), seed 42.
+  Only the training set is augmented (flip, small rotation, colour jitter).
+- Loss: binary cross-entropy with `pos_weight` = clean/defective count (0.2655), because the classes are imbalanced.
+- Optimizer: Adam, learning rate 0.0003, batch size 32, at most 5 epochs.
+- The learning rate is halved when the validation macro-F1 stops improving (patience 3).
+  Training stops early after 2 epochs without improvement, and the best weights are restored.
+- All settings live in `src/config.py`. Runs are logged to MLflow (local SQLite database in `mlflow-state/`).
+- Output in `artifacts/`: `vial_cnn_model.pth` (weights and threshold), `model_results.json`,
+  `class_names.json`, `image_statistics.json`.
+
+#### Evaluation (`src/modeling/evaluate.py`)
+- `tune_threshold` tries thresholds from 0.025 to 0.975 on the validation set and keeps the one with the best macro-F1.
+- `evaluate_cnn_model` measures accuracy, F1, precision, recall, ROC-AUC and the confusion matrix on the test set.
+
+#### How to run
+    uv sync
+    uv run dvc pull
+    uv run python -m src.dataset          # download the images
+    uv run python -m src.features         # validate and split -> data/processed/
+    uv run python -m src.modeling.train   # train, tune, evaluate -> artifacts/
+    uv run pytest                         # run the tests
+
+#### Results
+The refactored pipeline reproduces the original notebook exactly (test F1 0.88, accuracy 0.7857, ROC-AUC 0.8537);
+see `docs/baseline.md`. Note: with this data the model predicts "defective" for every image. This is the behaviour
+of the original notebook and was kept on purpose, since the task was to refactor, not to improve the model.
+
+#### Tests
+`tests/test_model.py` checks the output shapes, `tests/test_evaluate.py` uses a fake model and data loader with known
+answers, and `tests/test_train.py` covers the training step.
 
 ### 3. Pipeline
 
