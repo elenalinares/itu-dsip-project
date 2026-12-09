@@ -10,8 +10,8 @@ the data preparation step, so the pipeline is:
     uv run python -m src.modeling.train   # train -> artifacts/
 
 Every seed is set at the same point as in the notebook, so the checkpoint is
-identical to the one the notebook produces on the same platform
-(see docs/baseline.md).
+identical to the one the notebook produces on the same platform once the
+teaching team's num_workers=2 fix is applied to it (see docs/baseline.md).
 """
 
 import json
@@ -31,6 +31,7 @@ from src.config import (
     BATCH_SIZE,
     CLASS_NAMES,
     CLASS_NAMES_PATH,
+    DRIFT_BASELINE_STATS_PATH,
     EARLY_STOP_PATIENCE,
     EXPERIMENT_NAME,
     IMAGE_SIZE,
@@ -42,6 +43,7 @@ from src.config import (
     MODEL_RESULTS_PATH,
     NUM_CLASSES,
     NUM_EPOCHS,
+    NUM_WORKERS,
     PROCESSED_DATA_DIR,
     PYTORCH_MODEL_PATH,
     RANDOM_STATE,
@@ -52,6 +54,7 @@ from src.config import (
 from src.features import GlassVialDataset, get_transforms
 from src.modeling.evaluate import evaluate_cnn_model, tune_threshold
 from src.modeling.model import SimpleCNN
+from src.monitoring import compute_baseline_statistics, save_baseline
 
 app = typer.Typer()
 
@@ -64,20 +67,23 @@ def create_dataloaders(
     processed_dir: Path = PROCESSED_DATA_DIR,
     images_dir: Path = RAW_IMAGES_DIR,
     batch_size: int = BATCH_SIZE,
+    num_workers: int = NUM_WORKERS,
 ):
     """Build the train / val / test loaders from the split csv files.
 
-    Only the training set gets augmentation. num_workers=0 and shuffling only
-    the training set are the same settings as the notebook.
+    Only the training set gets augmentation and shuffling, as in the notebook.
+    num_workers is 2 (the teaching team's fix for the model validator), not
+    the notebook's 0. The notebook needed 0 only because a Dataset defined in
+    a notebook cannot be sent to worker processes; ours lives in src.features.
     """
     train_transforms, eval_transforms = get_transforms()
     train_data = GlassVialDataset(processed_dir / "train.csv", images_dir, train_transforms)
     val_data = GlassVialDataset(processed_dir / "val.csv", images_dir, eval_transforms)
     test_data = GlassVialDataset(processed_dir / "test.csv", images_dir, eval_transforms)
 
-    train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True, num_workers=0)
-    val_loader = DataLoader(val_data, batch_size=batch_size, shuffle=False, num_workers=0)
-    test_loader = DataLoader(test_data, batch_size=batch_size, shuffle=False, num_workers=0)
+    train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True, num_workers=num_workers)
+    val_loader = DataLoader(val_data, batch_size=batch_size, shuffle=False, num_workers=num_workers)
+    test_loader = DataLoader(test_data, batch_size=batch_size, shuffle=False, num_workers=num_workers)
     logger.info(f"Batches: train {len(train_loader)}, val {len(val_loader)}, test {len(test_loader)}")
     return train_loader, val_loader, test_loader
 
@@ -292,6 +298,7 @@ def main(
             "num_classes": NUM_CLASSES,
             "image_size": f"{IMAGE_SIZE[0]}x{IMAGE_SIZE[1]}",
             "random_seed": RANDOM_STATE,
+            "num_workers": NUM_WORKERS,
             "total_parameters": sum(p.numel() for p in SimpleCNN().parameters()),
         })
 
@@ -301,9 +308,16 @@ def main(
 
         save_checkpoint(model, threshold)
         save_json(test_results, MODEL_RESULTS_PATH)
+
+        # Drift baseline: what normal predictions look like on the validation set
+        # (same as the "Drift baseline" cell of the notebook, with the tuned threshold).
+        # Runs after the checkpoint is saved and in eval mode, so it does not change it.
+        save_baseline(compute_baseline_statistics(model, val_loader, threshold=threshold, device=device))
+
         mlflow.log_param("classification_threshold", threshold)
         for path in (PYTORCH_MODEL_PATH, MODEL_RESULTS_PATH, CLASS_NAMES_PATH, IMAGE_STATISTICS_PATH):
             mlflow.log_artifact(str(path), "artifacts")
+        mlflow.log_artifact(str(DRIFT_BASELINE_STATS_PATH), "drift_detection")
 
     logger.success(
         f"Model saved to {PYTORCH_MODEL_PATH} (threshold {threshold}, test F1 {test_results['f1_score']:.4f})"

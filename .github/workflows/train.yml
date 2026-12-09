@@ -25,7 +25,7 @@ jobs:
       - name: Compare with docs/baseline.md
         run: |
           ls -la artifacts
-          echo "Checkpoint MD5 (Linux baseline: 5fac43bda07b9ee25536f07873c0fd45):"
+          echo "Checkpoint MD5 (compare with docs/baseline.md):"
           md5sum artifacts/vial_cnn_model.pth
           python3 -c "import json; r = json.load(open('artifacts/model_results.json')); r.pop('classification_report'); print(json.dumps(r, indent=2))"
 
@@ -34,6 +34,21 @@ jobs:
         with:
           name: model-artifacts
           path: artifacts/
+
+      # The validator downloads an artifact that holds exactly one .pkl file,
+      # so model.pkl gets its own artifact.
+      - name: Upload model for validation
+        # Same version as the validator's README (it downloads with download-artifact v8)
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: model
+          path: artifacts/model.pkl
+          if-no-files-found: error
+
+      - name: Validate the model (course inference test)
+        uses: lasselundstenjensen/itu-sdse-project-model-validator@main
+        with:
+          artifact_name: model
 
       - name: Show Dagger engine logs
         if: failure()

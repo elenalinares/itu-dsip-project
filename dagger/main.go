@@ -35,10 +35,11 @@ func (m *VialPipeline) Test(
 		Stdout(ctx)
 }
 
-// Train the model and return the artifacts directory (checkpoint, metrics, image statistics)
+// Train the model and return the artifacts directory (checkpoint, model.pkl, metrics, drift baseline)
 //
 // Runs the decomposed notebook, one step per module:
-// data (src.dataset) -> validation + split (src.features) -> training (src.modeling.train).
+// data (src.dataset) -> validation + split (src.features) -> training (src.modeling.train)
+// -> packaging for the model validator (src.modeling.predict export-pickle).
 func (m *VialPipeline) Train(
 	// Project root.
 	// +defaultPath="/"
@@ -53,6 +54,7 @@ func (m *VialPipeline) Train(
 		WithExec([]string{"python", "-m", "src.dataset"}).
 		WithExec([]string{"python", "-m", "src.features"}).
 		WithExec([]string{"python", "-m", "src.modeling.train"}).
+		WithExec([]string{"python", "-m", "src.modeling.predict", "export-pickle"}).
 		Directory("/src/artifacts")
 }
 

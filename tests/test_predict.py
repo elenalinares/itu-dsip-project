@@ -1,5 +1,9 @@
 import base64
 from io import BytesIO
+import json
+import random
+import subprocess
+import sys
 
 import mlflow.pyfunc
 from PIL import Image
@@ -7,7 +11,7 @@ import pytest
 import torch
 
 from src.modeling.model import SimpleCNN
-from src.modeling.predict import VialModel, export_model, load_model, read_image, to_list
+from src.modeling.predict import VialModel, export_model, export_pickle, load_model, read_image, to_list
 
 
 def image_bytes(color=(200, 200, 200)) -> bytes:
@@ -55,6 +59,20 @@ def test_read_image_accepts_bytes_base64_and_path(tmp_path, make_input):
     assert image.mode == "RGB"
 
 
+def test_read_image_accepts_long_base64():
+    # A real vial photo is far bigger than the small test images: its base64
+    # string is longer than the maximum path length, and checking it as a file
+    # path raised OSError on Linux. Random noise does not compress, so this
+    # JPEG gives a base64 string of well over 4096 characters.
+    noise = Image.frombytes("RGB", (200, 200), random.Random(0).randbytes(200 * 200 * 3))
+    buffer = BytesIO()
+    noise.save(buffer, format="JPEG", quality=95)
+    long_base64 = base64.b64encode(buffer.getvalue()).decode()
+    assert len(long_base64) > 4096
+
+    assert read_image(long_base64).size == (200, 200)
+
+
 @pytest.mark.parametrize("bad_input", ["not an image", b"not an image", 123])
 def test_read_image_rejects_invalid_input(bad_input):
     with pytest.raises(ValueError):
@@ -82,6 +100,32 @@ def test_predict_bad_input_gives_none_and_keeps_going(vial_model):
     result = vial_model.predict(None, ["not an image", image_bytes()])
     assert result["predictions"][0] is None
     assert result["predictions"][1] in (0, 1)
+
+
+def test_pickled_model_follows_the_validator_contract(checkpoint, tmp_path):
+    # Same call as the model validator action: cloudpickle.load, then
+    # predict(None, {"instances": [base64 images]}) -> {"predictions": [0|1, ...]}.
+    # It runs in a separate, isolated interpreter (-I ignores PYTHONPATH and the
+    # current folder), from tmp_path, like on the validator's runner.
+    pickle_path = export_pickle(checkpoint, tmp_path / "model.pkl")
+    image_path = tmp_path / "vial.jpg"
+    image_path.write_bytes(image_bytes())
+
+    script = (
+        "import base64, json, sys, cloudpickle\n"
+        "model = cloudpickle.load(open(sys.argv[1], 'rb'))\n"
+        "image = base64.b64encode(open(sys.argv[2], 'rb').read()).decode()\n"
+        "print(json.dumps(model.predict(None, {'instances': [image, image]})['predictions']))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(pickle_path), str(image_path)],
+        capture_output=True, text=True, cwd=tmp_path, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    predictions = json.loads(result.stdout.strip().splitlines()[-1])
+    assert len(predictions) == 2
+    assert all(isinstance(p, int) and p in (0, 1) for p in predictions)
 
 
 def test_exported_model_loads_and_predicts(checkpoint, tmp_path):

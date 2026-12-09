@@ -20,6 +20,7 @@ PROCESSED_DATA_DIR = DATA_DIR / "processed"
 MODELS_DIR = PROJ_ROOT / "models"
 ARTIFACTS_DIR = PROJ_ROOT / "artifacts"
 PYTORCH_MODEL_PATH = ARTIFACTS_DIR / "vial_cnn_model.pth"
+MODEL_PICKLE_PATH = ARTIFACTS_DIR / "model.pkl"  # what the model validator action loads
 MODEL_RESULTS_PATH = ARTIFACTS_DIR / "model_results.json"
 CLASS_NAMES_PATH = ARTIFACTS_DIR / "class_names.json"
 IMAGE_STATISTICS_PATH = ARTIFACTS_DIR / "image_statistics.json"
@@ -52,6 +53,10 @@ LEARNING_RATE = 0.0003
 THRESHOLD = 0.5
 EARLY_STOP_PATIENCE = 2
 SCHEDULER_PATIENCE = 3
+# DataLoader worker processes. The teaching team's fix for the model validator:
+# 2 instead of the notebook's 0. Workers get their own random seeds, so this
+# changes the augmentation and therefore the trained model.
+NUM_WORKERS = 2
 
 # ---------------------------------------------------------------- MLflow
 # Logs to a local sqlite db, so no tracking server has to be running
