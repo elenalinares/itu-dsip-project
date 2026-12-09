@@ -10,6 +10,9 @@ notebooks/01_training.ipynb. Training saves a checkpoint
 3. export_model   - save VialModel to models/model. That folder is the
                     "model artifact" the GitHub workflow uploads and the
                     Docker image serves.
+4. export_pickle  - save VialModel, with the weights already loaded, as a
+                    single cloudpickle file (artifacts/model.pkl). This is the
+                    format the course's model validator action expects.
 
 Images get the same eval transform as in training (src/features.py), so
 there is no training/serving skew. Inference logging for drift is done by the
@@ -17,14 +20,17 @@ API (serving/app.py), so it is not repeated here.
 
 Try it with:
     uv run python -m src.modeling.predict export
+    uv run python -m src.modeling.predict export-pickle
     uv run python -m src.modeling.predict predict data/test/<image>.jpg
 """
 
 import base64
 import binascii
 from io import BytesIO
+import logging
 from pathlib import Path
 
+import cloudpickle
 from loguru import logger
 import mlflow.pyfunc
 import numpy as np
@@ -33,11 +39,17 @@ from PIL import Image, UnidentifiedImageError
 import torch
 import typer
 
-from src.config import PROJ_ROOT, PYTORCH_MODEL_PATH, THRESHOLD
+import src
+from src.config import MODEL_PICKLE_PATH, PROJ_ROOT, PYTORCH_MODEL_PATH, THRESHOLD
 from src.features import get_transforms
 from src.modeling.model import SimpleCNN
 
 MODEL_EXPORT_DIR = PROJ_ROOT / "models" / "model"
+
+# VialModel.predict uses the standard logging module instead of loguru: the
+# pickled model has to load where only torch, mlflow, pillow, numpy and pandas
+# are installed (the model validator action), and loguru is not one of them.
+predict_log = logging.getLogger(__name__)
 
 app = typer.Typer()
 
@@ -108,7 +120,7 @@ class VialModel(mlflow.pyfunc.PythonModel):
             try:
                 prediction, confidence = self.predict_one(read_image(item))
             except ValueError as e:
-                logger.warning(f"skipping input: {e}")
+                predict_log.warning(f"skipping input: {e}")
                 prediction, confidence = None, None
             predictions.append(prediction)
             confidences.append(confidence)
@@ -131,6 +143,33 @@ def export_model(checkpoint_path: Path = PYTORCH_MODEL_PATH, export_dir: Path = 
         code_paths=[str(PROJ_ROOT / "src")],  # so the model loads without the repo
     )
     return Path(export_dir)
+
+
+def export_pickle(checkpoint_path: Path = PYTORCH_MODEL_PATH, pickle_path: Path = MODEL_PICKLE_PATH) -> Path:
+    """Save VialModel with the trained weights loaded as one cloudpickle file.
+
+    register_pickle_by_value puts our own code (src.*) inside the file, so it
+    loads without this repository installed. Only third-party libraries
+    (torch, torchvision, PIL, numpy, pandas, mlflow) must be present.
+    """
+    model = VialModel()
+    model.model = load_model(checkpoint_path)
+    pickle_path = Path(pickle_path)
+    pickle_path.parent.mkdir(parents=True, exist_ok=True)
+
+    cloudpickle.register_pickle_by_value(src)
+    try:
+        with open(pickle_path, "wb") as f:
+            cloudpickle.dump(model, f)
+    finally:
+        cloudpickle.unregister_pickle_by_value(src)
+    return pickle_path
+
+
+@app.command("export-pickle")
+def export_pickle_command(checkpoint_path: Path = PYTORCH_MODEL_PATH, pickle_path: Path = MODEL_PICKLE_PATH):
+    """Export the trained checkpoint as artifacts/model.pkl (for the model validator)."""
+    logger.info(f"Model pickled to {export_pickle(checkpoint_path, pickle_path)}")
 
 
 @app.command()

@@ -20,6 +20,7 @@ PROCESSED_DATA_DIR = DATA_DIR / "processed"
 MODELS_DIR = PROJ_ROOT / "models"
 ARTIFACTS_DIR = PROJ_ROOT / "artifacts"
 PYTORCH_MODEL_PATH = ARTIFACTS_DIR / "vial_cnn_model.pth"
+MODEL_PICKLE_PATH = ARTIFACTS_DIR / "model.pkl"  # what the model validator action loads
 MODEL_RESULTS_PATH = ARTIFACTS_DIR / "model_results.json"
 CLASS_NAMES_PATH = ARTIFACTS_DIR / "class_names.json"
 IMAGE_STATISTICS_PATH = ARTIFACTS_DIR / "image_statistics.json"
