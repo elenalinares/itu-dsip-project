@@ -89,7 +89,27 @@ func (m *VialPipeline) PythonEnv(
 		WithEnvVariable("PYTHONPATH", "/src/src:/src")
 }
 
-// Build the serving image from the Dockerfile and push it to GitHub Container Registry
+// Train the model and build the serving image with it (Dockerfile).
+// The image holds artifacts/model.pkl, the same file the model validator checks.
+//
+// Try it locally: dagger call image --tag dev as-service up --ports 5001:5001
+func (m *VialPipeline) Image(
+	// Project root.
+	// +defaultPath="/"
+	// +ignore=[".git", ".venv", "**/__pycache__", "**/*.egg-info", "data/images/raw", "data/test/*.jpg", "artifacts", "mlflow-state", "models"]
+	source *dagger.Directory,
+	// Model version shown by /version, for example the commit SHA
+	// +default="dev"
+	tag string,
+) *dagger.Container {
+	return source.
+		WithDirectory("artifacts", m.Train(source)).
+		DockerBuild(dagger.DirectoryDockerBuildOpts{
+			BuildArgs: []dagger.BuildArg{{Name: "MODEL_VERSION", Value: tag}},
+		})
+}
+
+// Train, build the serving image and push it to GitHub Container Registry
 func (m *VialPipeline) Publish(
 	ctx context.Context,
 	// Project root.
@@ -106,8 +126,7 @@ func (m *VialPipeline) Publish(
 	token *dagger.Secret,
 ) (string, error) {
 	address := "ghcr.io/" + owner + "/model-serve:" + tag
-	return source.
-		DockerBuild().
+	return m.Image(source, tag).
 		WithRegistryAuth("ghcr.io", username, token).
 		Publish(ctx, address)
 }
