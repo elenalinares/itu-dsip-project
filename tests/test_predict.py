@@ -1,6 +1,7 @@
 import base64
 from io import BytesIO
 import json
+import random
 import subprocess
 import sys
 
@@ -56,6 +57,20 @@ def test_read_image_accepts_bytes_base64_and_path(tmp_path, make_input):
     path.write_bytes(raw)
     image = read_image(make_input(raw, path))
     assert image.mode == "RGB"
+
+
+def test_read_image_accepts_long_base64():
+    # A real vial photo is far bigger than the small test images: its base64
+    # string is longer than the maximum path length, and checking it as a file
+    # path raised OSError on Linux. Random noise does not compress, so this
+    # JPEG gives a base64 string of well over 4096 characters.
+    noise = Image.frombytes("RGB", (200, 200), random.Random(0).randbytes(200 * 200 * 3))
+    buffer = BytesIO()
+    noise.save(buffer, format="JPEG", quality=95)
+    long_base64 = base64.b64encode(buffer.getvalue()).decode()
+    assert len(long_base64) > 4096
+
+    assert read_image(long_base64).size == (200, 200)
 
 
 @pytest.mark.parametrize("bad_input", ["not an image", b"not an image", 123])

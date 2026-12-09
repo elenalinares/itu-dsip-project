@@ -67,12 +67,25 @@ def load_model(model_path: Path = PYTORCH_MODEL_PATH, device: str = "cpu") -> Si
     return model
 
 
+def is_existing_file(value) -> bool:
+    """True if value is the path of an existing file.
+
+    A base64 image is a long string, and on Linux checking it as a path raises
+    OSError ("File name too long") instead of returning False, so any error
+    here means "not a file".
+    """
+    try:
+        return Path(value).is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def read_image(image_input) -> Image.Image:
     """Accept raw bytes, a base64 string or a file path and return an RGB image."""
     try:
         if isinstance(image_input, bytes):
             return Image.open(BytesIO(image_input)).convert("RGB")
-        if isinstance(image_input, (str, Path)) and Path(image_input).is_file():
+        if isinstance(image_input, (str, Path)) and is_existing_file(image_input):
             return Image.open(image_input).convert("RGB")
         if isinstance(image_input, str):
             return Image.open(BytesIO(base64.b64decode(image_input, validate=True))).convert("RGB")
