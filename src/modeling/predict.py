@@ -24,6 +24,7 @@ import base64
 import binascii
 from io import BytesIO
 from pathlib import Path
+import shutil
 
 from loguru import logger
 import mlflow.pyfunc
@@ -121,9 +122,12 @@ class VialModel(mlflow.pyfunc.PythonModel):
 
 
 def export_model(checkpoint_path: Path = PYTORCH_MODEL_PATH, export_dir: Path = MODEL_EXPORT_DIR) -> Path:
-    """Save VialModel (with the checkpoint and our src code inside) to export_dir."""
+    """Save VialModel (with the checkpoint and our src code inside) to export_dir.
+
+    An old export in export_dir is replaced, so the step can run again.
+    """
     if Path(export_dir).exists():
-        raise FileExistsError(f"{export_dir} already exists, delete it first")
+        shutil.rmtree(export_dir)
     mlflow.pyfunc.save_model(
         path=str(export_dir),
         python_model=VialModel(),
