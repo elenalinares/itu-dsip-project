@@ -35,17 +35,19 @@ func (m *VialPipeline) Test(
 		Stdout(ctx)
 }
 
-// Train the model and return the artifacts directory (checkpoint, metrics, image statistics)
+// Train the model and return artifacts/ (checkpoint, metrics, drift baseline)
+// and models/model (the exported model the API serves)
 //
 // Runs the decomposed notebook, one step per module:
-// data (src.dataset) -> validation + split (src.features) -> training (src.modeling.train).
+// data (src.dataset) -> validation + split (src.features) -> training (src.modeling.train)
+// -> export (src.modeling.predict export).
 func (m *VialPipeline) Train(
 	// Project root.
 	// +defaultPath="/"
 	// +ignore=[".git", ".venv", "**/__pycache__", "**/*.egg-info", "data/images/raw", "data/test/*.jpg", "artifacts", "mlflow-state", "models"]
 	source *dagger.Directory,
 ) *dagger.Directory {
-	return m.PythonEnv(source).
+	trained := m.PythonEnv(source).
 		// .git is not copied into the container, and without it `dvc pull`
 		// refuses to run, so the metadata CSVs would be missing.
 		WithExec([]string{"dvc", "config", "--local", "core.no_scm", "true"}).
@@ -53,7 +55,11 @@ func (m *VialPipeline) Train(
 		WithExec([]string{"python", "-m", "src.dataset"}).
 		WithExec([]string{"python", "-m", "src.features"}).
 		WithExec([]string{"python", "-m", "src.modeling.train"}).
-		Directory("/src/artifacts")
+		WithExec([]string{"python", "-m", "src.modeling.predict", "export"})
+
+	return dag.Directory().
+		WithDirectory("artifacts", trained.Directory("/src/artifacts")).
+		WithDirectory("models", trained.Directory("/src/models"))
 }
 
 // Python container with the project's dependencies installed and the source mounted
