@@ -53,6 +53,10 @@ LEARNING_RATE = 0.0003
 THRESHOLD = 0.5
 EARLY_STOP_PATIENCE = 2
 SCHEDULER_PATIENCE = 3
+# DataLoader worker processes. The teaching team's fix for the model validator:
+# 2 instead of the notebook's 0. Workers get their own random seeds, so this
+# changes the augmentation and therefore the trained model.
+NUM_WORKERS = 2
 
 # ---------------------------------------------------------------- MLflow
 # Logs to a local sqlite db, so no tracking server has to be running
