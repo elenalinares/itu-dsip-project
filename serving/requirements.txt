@@ -1,2 +1,11 @@
+# torch and torchvision are installed first in the Dockerfile (CPU builds)
 fastapi
 uvicorn
+cloudpickle
+mlflow-skinny
+loguru
+numpy
+pandas
+pillow
+scipy
+typer
