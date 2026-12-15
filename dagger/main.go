@@ -176,8 +176,10 @@ func (m *VialPipeline) Deploy(
 		WithSecretVariable("AZURE_CLIENT_SECRET", clientSecret).
 		// A deploy must always run, never come from the cache
 		WithEnvVariable("CACHE_BUSTER", time.Now().String()).
+		// This CLI version takes the service principal as --username/--password.
+		// --password=... keeps a secret that starts with "-" from being read as a flag.
 		WithExec([]string{"sh", "-c",
-			`az login --service-principal --client-id "$AZURE_CLIENT_ID" --client-secret "$AZURE_CLIENT_SECRET" --tenant "$AZURE_TENANT_ID" --output none`,
+			`az login --service-principal --username "$AZURE_CLIENT_ID" --password="$AZURE_CLIENT_SECRET" --tenant "$AZURE_TENANT_ID" --output none`,
 		}).
 		WithExec([]string{"az", "account", "set", "--subscription", subscription}).
 		WithExec([]string{
