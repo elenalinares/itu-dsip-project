@@ -39,7 +39,7 @@ The layout follows [Cookiecutter Data Science](https://cookiecutter-data-science
 ├── serving/app.py             <- the API (FastAPI)
 ├── Dockerfile                 <- the serving image (API + trained model)
 ├── dagger/main.go             <- the pipeline (Dagger, Go)
-├── .github/workflows/         <- GitHub Actions: ci.yml (test + publish), train.yml (train + validate)
+├── .github/workflows/         <- GitHub Actions: ci.yml (test + publish + deploy), train.yml (train + validate)
 ├── artifacts/                 <- model and training outputs (generated, not in git)
 ├── tests/                     <- pytest tests
 ├── pyproject.toml             <- project info and dependencies
@@ -110,7 +110,7 @@ All 24 clean vials are classified correctly; 13 of the 88 defective ones are mis
 
 ### 3. Pipeline (Dagger + GitHub Actions)
 
-The whole pipeline is a Dagger module written in Go (`dagger/main.go`). Every step runs in the same Python container, so it works the same on a laptop and in GitHub Actions.
+The whole pipeline is a Dagger module written in Go (`dagger/main.go`). Every step runs in a container, so it works the same on a laptop and in GitHub Actions.
 
 | Dagger function | What it does |
 | --- | --- |
@@ -118,6 +118,7 @@ The whole pipeline is a Dagger module written in Go (`dagger/main.go`). Every st
 | `train` | `dvc pull` -> `src.dataset` -> `src.features` -> `src.modeling.train` -> `export-pickle`, and returns `artifacts/` |
 | `image` | runs `train`, then builds the serving Docker image with the trained model inside |
 | `publish` | pushes that image to `ghcr.io/elenalinares/model-serve:<commit SHA>` |
+| `deploy` | updates the Azure container app to that image, then waits until `/version` shows the new commit and `/health` is ok |
 
 Run it locally (needs Docker and the [Dagger CLI](https://docs.dagger.io/install) v0.19.6):
 
@@ -129,7 +130,7 @@ dagger call image --tag dev as-service up --ports 5001:5001  # the API with the 
 
 GitHub Actions runs it automatically:
 
-- **`.github/workflows/ci.yml`**: on every push, `dagger call test`. On `main`, it then runs `dagger call publish`, which trains the model and pushes the serving image.
+- **`.github/workflows/ci.yml`**: on every push, `dagger call test`. On `main`, it then runs `dagger call publish`, which trains the model and pushes the serving image, and then `dagger call deploy`, which puts that image live on Azure.
 - **`.github/workflows/train.yml`**: on every pull request and push to `main`, `dagger call train`. It uploads the model as two workflow artifacts: `model-artifacts` (everything in `artifacts/`) and `model` (`model.pkl`). Then the course's [model validator](https://github.com/lasselundstenjensen/itu-sdse-project-model-validator) checks that the model classifies its test images correctly.
 
 ### 4. Serving
@@ -154,12 +155,7 @@ curl -X POST --data-binary @data/test/<image>.jpg -H "Content-Type: image/jpeg" 
 
 `predictions` is 0 for clean and 1 for defective; `confidences` is the model's probability that the vial is defective. Every prediction is appended to `artifacts/inference_log.json`, which `/drift` reads.
 
-**Deployment.** The image from `ghcr.io/elenalinares/model-serve` runs on Azure Container Apps (Sweden Central, because Azure for Students blocks Norway East). A new version is deployed with:
-
-```bash
-az containerapp update --name model-serve --resource-group <resource group> \
-  --image ghcr.io/elenalinares/model-serve:<commit SHA>
-```
+**Deployment.** The image from `ghcr.io/elenalinares/model-serve` runs on Azure Container Apps (Sweden Central, because Azure for Students blocks Norway East). Every merge to `main` deploys automatically: the `deploy` job logs in to Azure with a service principal that only has access to our resource group, and points the app to the new image. It needs these repository settings: the secrets `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and the variable `AZURE_RESOURCE_GROUP`.
 
 Live endpoint: https://model-serve.gentleforest-6c2d52bb.swedencentral.azurecontainerapps.io
 
