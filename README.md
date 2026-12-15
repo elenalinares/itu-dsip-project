@@ -39,7 +39,7 @@ The layout follows [Cookiecutter Data Science](https://cookiecutter-data-science
 ├── serving/app.py             <- the API (FastAPI)
 ├── Dockerfile                 <- the serving image (API + trained model)
 ├── dagger/main.go             <- the pipeline (Dagger, Go)
-├── .github/workflows/         <- GitHub Actions: ci.yml (test + publish), train.yml (train + validate)
+├── .github/workflows/         <- GitHub Actions: ci.yml (test + publish + deploy), train.yml (train + validate)
 ├── artifacts/                 <- model and training outputs (generated, not in git)
 ├── tests/                     <- pytest tests
 ├── pyproject.toml             <- project info and dependencies
@@ -130,7 +130,7 @@ dagger call image --tag dev as-service up --ports 5001:5001  # the API with the 
 
 GitHub Actions runs it automatically:
 
-- **`.github/workflows/ci.yml`**: on every push, `dagger call test`. On `main`, it then runs `dagger call publish`, …which trains the model and pushes the serving image, and then `dagger call deploy` updates the app on Azure.
+- **`.github/workflows/ci.yml`**: on every push, `dagger call test`. On `main`, it then runs `dagger call publish`, which trains the model and pushes the serving image, and then `dagger call deploy` updates the app on Azure.
 - **`.github/workflows/train.yml`**: on every pull request and push to `main`, `dagger call train`. It uploads the model as two workflow artifacts: `model-artifacts` (everything in `artifacts/`) and `model` (`model.pkl`). Then the course's [model validator](https://github.com/lasselundstenjensen/itu-sdse-project-model-validator) checks that the model classifies its test images correctly.
 
 ### 4. Serving
@@ -175,6 +175,7 @@ az containerapp show -n model-serve -g mlops-itu-rg --query "properties.template
 ```
 
 Live endpoint: https://model-serve.gentleforest-6c2d52bb.swedencentral.azurecontainerapps.io
+
 ## Monitoring (drift detection)
 
 `src/monitoring.py` checks whether the requests the API receives still look like the data the model was trained on.
