@@ -118,6 +118,7 @@ The whole pipeline is a Dagger module written in Go (`dagger/main.go`). Every st
 | `train` | `dvc pull` -> `src.dataset` -> `src.features` -> `src.modeling.train` -> `export-pickle`, and returns `artifacts/` |
 | `image` | runs `train`, then builds the serving Docker image with the trained model inside |
 | `publish` | pushes that image to `ghcr.io/elenalinares/model-serve:<commit SHA>` |
+| `deploy` | updates the Azure Container App to the new image |
 
 Run it locally (needs Docker and the [Dagger CLI](https://docs.dagger.io/install) v0.19.6):
 
@@ -129,7 +130,7 @@ dagger call image --tag dev as-service up --ports 5001:5001  # the API with the 
 
 GitHub Actions runs it automatically:
 
-- **`.github/workflows/ci.yml`**: on every push, `dagger call test`. On `main`, it then runs `dagger call publish`, which trains the model and pushes the serving image.
+- **`.github/workflows/ci.yml`**: on every push, `dagger call test`. On `main`, it then runs `dagger call publish`, …which trains the model and pushes the serving image, and then `dagger call deploy` updates the app on Azure.
 - **`.github/workflows/train.yml`**: on every pull request and push to `main`, `dagger call train`. It uploads the model as two workflow artifacts: `model-artifacts` (everything in `artifacts/`) and `model` (`model.pkl`). Then the course's [model validator](https://github.com/lasselundstenjensen/itu-sdse-project-model-validator) checks that the model classifies its test images correctly.
 
 ### 4. Serving
@@ -154,15 +155,26 @@ curl -X POST --data-binary @data/test/<image>.jpg -H "Content-Type: image/jpeg" 
 
 `predictions` is 0 for clean and 1 for defective; `confidences` is the model's probability that the vial is defective. Every prediction is appended to `artifacts/inference_log.json`, which `/drift` reads.
 
-**Deployment.** The image from `ghcr.io/elenalinares/model-serve` runs on Azure Container Apps (Sweden Central, because Azure for Students blocks Norway East). A new version is deployed with:
+**Deployment.** The image from `ghcr.io/elenalinares/model-serve` runs on Azure Container Apps (resource group `mlops-itu-rg`, Sweden Central, because Azure for Students blocks Norway East).
+
+Deployment is automatic: after every merge to `main`, `ci.yml` runs the tests, builds and pushes the image, and then deploys that exact image to Azure. Azure checks `/health` to know the new version is up.
+
+To let GitHub log in to Azure we use a service principal (a login for the pipeline that only has access to our resource group). It was created once with:
 
 ```bash
-az containerapp update --name model-serve --resource-group <resource group> \
-  --image ghcr.io/elenalinares/model-serve:<commit SHA>
+az ad sp create-for-rbac --name yap-it-deploy --role contributor \
+  --scopes /subscriptions/<subscription id>/resourceGroups/mlops-itu-rg
+```
+
+and its details are stored in the repo settings as secrets (`AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) plus the variable `AZURE_RESOURCE_GROUP`.
+
+To check which version is live:
+
+```bash
+az containerapp show -n model-serve -g mlops-itu-rg --query "properties.template.containers[0].image" -o tsv
 ```
 
 Live endpoint: https://model-serve.gentleforest-6c2d52bb.swedencentral.azurecontainerapps.io
-
 ## Monitoring (drift detection)
 
 `src/monitoring.py` checks whether the requests the API receives still look like the data the model was trained on.
