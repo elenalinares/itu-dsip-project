@@ -110,7 +110,7 @@ All 24 clean vials are classified correctly; 13 of the 88 defective ones are mis
 
 ### 3. Pipeline (Dagger + GitHub Actions)
 
-The whole pipeline is a Dagger module written in Go (`dagger/main.go`). Every step runs in the same Python container, so it works the same on a laptop and in GitHub Actions.
+The whole pipeline is a Dagger module written in Go (`dagger/main.go`). Every step runs in a container, so it works the same on a laptop and in GitHub Actions.
 
 | Dagger function | What it does |
 | --- | --- |
@@ -118,7 +118,7 @@ The whole pipeline is a Dagger module written in Go (`dagger/main.go`). Every st
 | `train` | `dvc pull` -> `src.dataset` -> `src.features` -> `src.modeling.train` -> `export-pickle`, and returns `artifacts/` |
 | `image` | runs `train`, then builds the serving Docker image with the trained model inside |
 | `publish` | pushes that image to `ghcr.io/elenalinares/model-serve:<commit SHA>` |
-| `deploy` | updates the Azure Container App to the new image |
+| `deploy` | updates the Azure Container App to the new image, then waits until `/version` shows the new commit and `/health` is ok |
 
 Run it locally (needs Docker and the [Dagger CLI](https://docs.dagger.io/install) v0.19.6):
 
@@ -157,7 +157,7 @@ curl -X POST --data-binary @data/test/<image>.jpg -H "Content-Type: image/jpeg" 
 
 **Deployment.** The image from `ghcr.io/elenalinares/model-serve` runs on Azure Container Apps (resource group `mlops-itu-rg`, Sweden Central, because Azure for Students blocks Norway East).
 
-Deployment is automatic: after every merge to `main`, `ci.yml` runs the tests, builds and pushes the image, and then deploys that exact image to Azure. Azure checks `/health` to know the new version is up.
+Deployment is automatic: after every merge to `main`, `ci.yml` runs the tests, builds and pushes the image, and then deploys that exact image to Azure. The deploy job only passes once `/version` shows the new commit and `/health` is ok.
 
 To let GitHub log in to Azure we use a service principal (a login for the pipeline that only has access to our resource group). It was created once with:
 
