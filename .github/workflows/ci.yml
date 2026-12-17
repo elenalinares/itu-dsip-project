@@ -26,9 +26,23 @@ jobs:
           docker ps -a
           docker logs --tail 100 dagger-engine-v0.19.6 || true
 
+  go-test:
+    name: Go tests for the pipeline steps
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: dagger/go.mod
+
+      - name: go test
+        working-directory: dagger
+        run: go test -v ./pipeline/...
+
   publish:
     name: Build and push image
-    needs: test
+    needs: [test, go-test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

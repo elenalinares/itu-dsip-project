@@ -187,5 +187,8 @@ Live endpoint: https://model-serve.gentleforest-6c2d52bb.swedencentral.azurecont
 ## Tests
 
 ```bash
-uv run pytest
+uv run pytest                                    # Python: data, model, monitoring, API
+cd dagger && go test -v ./pipeline/...           # Go: order and commands of the pipeline steps
 ```
+
+Both run in GitHub Actions on every push, and the image is only published when both pass.
