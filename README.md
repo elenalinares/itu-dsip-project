@@ -10,7 +10,7 @@ The original assignment is in [docs/assignment.md](docs/assignment.md). The data
 
 | Member | Part |
 | --- | --- |
-| Ruben Coloma Garcia | Project structure, data pipeline, drift detection |
+| Ruben Coloma Garcia | Project structure, data pipeline, drift detection and `/drift`, Go tests |
 | Elena Linares Leal | Model, training and evaluation |
 | Diego Plaza Vinuesa | Dagger pipeline and GitHub Actions |
 | Andrea Cela | Serving API and deployment |
@@ -38,8 +38,11 @@ The layout follows [Cookiecutter Data Science](https://cookiecutter-data-science
 │   └── modeling/              <- model, training, evaluation, export of the served model
 ├── serving/app.py             <- the API (FastAPI)
 ├── Dockerfile                 <- the serving image (API + trained model)
-├── dagger/main.go             <- the pipeline (Dagger, Go)
+├── dagger/
+│   ├── main.go                <- the pipeline (Dagger, Go)
+│   └── pipeline/              <- the training steps as plain Go + their tests
 ├── .github/workflows/         <- GitHub Actions: ci.yml (test + publish + deploy), train.yml (train + validate)
+├── infra/digitalocean/        <- the original DigitalOcean spec from the teachers (not used, see Deployment)
 ├── artifacts/                 <- model and training outputs (generated, not in git)
 ├── tests/                     <- pytest tests
 ├── pyproject.toml             <- project info and dependencies
@@ -155,7 +158,7 @@ curl -X POST --data-binary @data/test/<image>.jpg -H "Content-Type: image/jpeg" 
 
 `predictions` is 0 for clean and 1 for defective; `confidences` is the model's probability that the vial is defective. Every prediction is appended to `artifacts/inference_log.json`, which `/drift` reads.
 
-**Deployment.** The image from `ghcr.io/elenalinares/model-serve` runs on Azure Container Apps (resource group `mlops-itu-rg`, Sweden Central, because Azure for Students blocks Norway East).
+**Deployment.** `docs/assignment.md` asks for DigitalOcean, but the teachers later moved the project hosting to Azure in their repository, so we deploy there. The image from `ghcr.io/elenalinares/model-serve` runs on Azure Container Apps (resource group `mlops-itu-rg`, Sweden Central, because Azure for Students blocks Norway East).
 
 Deployment is automatic: after every merge to `main`, `ci.yml` runs the tests, builds and pushes the image, and then deploys that exact image to Azure. The deploy job only passes once `/version` shows the new commit and `/health` is ok.
 
@@ -175,6 +178,8 @@ az containerapp show -n model-serve -g mlops-itu-rg --query "properties.template
 ```
 
 Live endpoint: https://model-serve.gentleforest-6c2d52bb.swedencentral.azurecontainerapps.io
+
+The endpoint is registered on the course's [monitoring dashboard](https://sdse-event-engine-r5ih8.ondigitalocean.app/) with our group login.
 
 ## Monitoring (drift detection)
 
