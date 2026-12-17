@@ -12,6 +12,9 @@ jobs:
     name: Train the model with Dagger
     # Same pinned runner as ci.yml: Dagger v0.19.6 does not start on ubuntu-latest
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read  # to check that the model artifact is listed
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +47,23 @@ jobs:
           name: model
           path: artifacts/model.pkl
           if-no-files-found: error
+
+      # Right after the upload, the artifact is sometimes not listed yet and the
+      # validator fails with "Artifact not found for name: model" (it happened
+      # on 2 runs). Wait until GitHub lists it, at most 60 seconds.
+      - name: Wait until the model artifact can be downloaded
+        run: |
+          for i in $(seq 1 12); do
+            if gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+                --jq '.artifacts[].name' | grep -qx model; then
+              echo "model artifact is ready"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::warning::the model artifact is still not listed after 60 seconds"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Validate the model (course inference test)
         uses: lasselundstenjensen/itu-sdse-project-model-validator@main
