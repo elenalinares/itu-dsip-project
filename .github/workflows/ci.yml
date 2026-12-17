@@ -26,7 +26,6 @@ jobs:
           docker ps -a
           docker logs --tail 100 dagger-engine-v0.19.6 || true
 
-
   publish:
     name: Build and push image
     needs: test
@@ -43,15 +42,14 @@ jobs:
         with:
           version: "0.19.6"
           verb: call
-          args: publish --owner=elenalinares --tag=${{ github.sha }} --username=${{ github.actor }} --token=env://GITHUB_TOKEN
+          args: publish --owner=${{ github.repository_owner }} --tag=${{ github.sha }} --username=${{ github.actor }} --token=env://GITHUB_TOKEN
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
 
   deploy:
     name: Deploy to Azure
     needs: publish
-    # Skipped until the Azure settings are added to the repository
+    # Only when the Azure settings are in the repository (see README, Deployment)
     if: github.ref == 'refs/heads/main' && vars.AZURE_RESOURCE_GROUP != ''
     runs-on: ubuntu-24.04
     # One deploy at a time; a newer commit waits instead of cancelling a running deploy
@@ -68,7 +66,7 @@ jobs:
           verb: call
           args: >-
             deploy
-            --image=ghcr.io/elenalinares/model-serve:${{ github.sha }}
+            --image=ghcr.io/${{ github.repository_owner }}/model-serve:${{ github.sha }}
             --model-version=${{ github.sha }}
             --resource-group=${{ vars.AZURE_RESOURCE_GROUP }}
             --subscription=${{ secrets.AZURE_SUBSCRIPTION_ID }}
